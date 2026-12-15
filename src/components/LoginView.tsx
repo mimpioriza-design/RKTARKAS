@@ -39,6 +39,8 @@ interface LoginViewProps {
     username: string,
     password: string
   ) => Promise<string | null> | string | null;
+  onSchoolLoginWithGoogle: (username: string, password: string) => Promise<string | null>;
+  anonymousAuthDisabled: boolean;
   firebaseUser: FirebaseUser | null;
   cloudSyncing: boolean;
   myRegistration: RegistrationRequest | null;
@@ -60,6 +62,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   schools,
   portalLogoUrl = '',
   onLogin,
+  onSchoolLoginWithGoogle,
+  anonymousAuthDisabled,
   firebaseUser,
   cloudSyncing,
   myRegistration,
@@ -125,6 +129,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setErrorText(null);
     try {
       const err = await onLogin(activeTab, username.trim(), password);
+      if (err) {
+        setErrorText(err);
+      } else {
+        setErrorText(null);
+        setPassword('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleFallbackGoogleSchoolLogin = async () => {
+    if (submitting || !username.trim() || !password) {
+      setErrorText('Masukkan Username dan Password sekolah terlebih dahulu.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorText(null);
+    try {
+      const err = await onSchoolLoginWithGoogle(username.trim(), password);
       if (err) {
         setErrorText(err);
       } else {
@@ -350,10 +374,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {errorText && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-500/15 border border-rose-300/60 text-rose-700 text-xs font-medium flex items-center gap-2"
+                className="p-3 rounded-xl bg-rose-500/15 border border-rose-300/60 text-rose-700 text-xs font-medium space-y-2.5"
               >
-                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{errorText}</span>
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span className="leading-relaxed">{errorText}</span>
+                </div>
+                {activeTab === 'school' && anonymousAuthDisabled && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleFallbackGoogleSchoolLogin()}
+                    className="w-full py-2 px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Masuk dengan Google Sekolah (Sementara)</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -365,6 +402,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{submitting ? 'Memeriksa akses Cloud...' : 'Masuk ke Aplikasi'}</span>
             </button>
+
+            {activeTab === 'school' && (
+              <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                Cukup masukkan Username &amp; Password dari Admin — data sekolah tersimpan
+                otomatis ke Cloud tanpa perlu akun Gmail Admin.
+              </p>
+            )}
           </form>
         )}
 
@@ -630,7 +674,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Sinkronisasi Cloud Firebase (Simpan Permanen Antar Perangkat) */}
         <div className="mt-5 pt-4 border-t border-white/75 flex items-center justify-between gap-2">
-          {firebaseUser ? (
+          {firebaseUser && !firebaseUser.isAnonymous ? (
             <>
               <div className="flex items-center gap-2 min-w-0">
                 <Cloud className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
@@ -648,12 +692,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 Putus
               </button>
             </>
-          ) : (
+          ) : activeTab === 'admin' ? (
             <>
               <div className="flex items-center gap-2 min-w-0">
                 <CloudOff className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
                 <span className="text-[11px] text-slate-600 truncate">
-                  Akses database Cloud antar perangkat
+                  Khusus Admin: hubungkan Google Admin
                 </span>
               </div>
               <button
@@ -661,7 +705,25 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 onClick={onGoogleSignIn}
                 className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[11px] font-bold text-indigo-700 border border-indigo-200/80 transition whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Hubungkan Google
+                Google Admin
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                <span className="text-[11px] text-slate-600 truncate">
+                  {firebaseUser?.isAnonymous
+                    ? 'Sesi Cloud sekolah otomatis aktif'
+                    : 'Sinkronisasi Cloud otomatis saat masuk'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onGoogleSignIn}
+                className="px-2.5 py-1.5 rounded-lg bg-white/80 hover:bg-white text-[11px] font-semibold text-slate-600 border border-slate-200/80 transition whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Pakai Google
               </button>
             </>
           )}

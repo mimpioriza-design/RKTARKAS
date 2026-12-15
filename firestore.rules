@@ -45,16 +45,17 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == portalId;
     }
 
-    // Master Gate for shared school document (uses resource.data.credHash directly)
+    // Master Gate for shared school document (uses resource.data.credHash directly;
+    // supports both verified Google users and silent anonymous school sessions verified by credHash)
     function isSchoolMemberOfDoc(schoolId) {
-      return isVerifiedUser()
+      return isSignedIn()
         && exists(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid))
         && get(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid)).data.credHash == resource.data.credHash;
     }
 
     // Master Gate for shared school subcollections (checks live parent school credHash for instant revocation)
     function isSchoolMember(schoolId) {
-      return isVerifiedUser()
+      return isSignedIn()
         && exists(/databases/$(database)/documents/schools/$(schoolId))
         && exists(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid))
         && get(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid)).data.credHash
@@ -398,7 +399,7 @@ service cloud.firestore {
     // Non-enumerable SHA-256(username:password) point-lookup for school login
     // =========================================================================
     match /school_credentials/{credHash} {
-      allow get: if isVerifiedUser() && isValidCredHash(credHash);
+      allow get: if isSignedIn() && isValidCredHash(credHash);
       allow list: if false;
       allow create: if isAdmin() && isValidCredHash(credHash)
         && isValidSchoolCredentialLookup(incoming())
@@ -417,14 +418,14 @@ service cloud.firestore {
     // COLLECTION: /schools/{schoolId} (Shared Multi-Device Schools)
     // =========================================================================
     match /schools/{schoolId} {
-      allow get: if isVerifiedUser() && isValidId(schoolId)
+      allow get: if isSignedIn() && isValidId(schoolId)
         && (isAdmin() || isSchoolMemberOfDoc(schoolId));
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(schoolId)
         && isValidSharedSchool(incoming(), schoolId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() && isValidId(schoolId)
+      allow update: if isSignedIn() && isValidId(schoolId)
         && isValidSharedSchool(incoming(), schoolId)
         && incoming().schoolId == existing().schoolId
         && incoming().createdAt == existing().createdAt
@@ -468,10 +469,10 @@ service cloud.firestore {
       // Cryptographic credential proof or Admin approval grants school access
       // -----------------------------------------------------------------------
       match /members/{memberUid} {
-        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(memberUid)
           && (request.auth.uid == memberUid || isAdmin());
         allow list: if isAdmin();
-        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(memberUid)
           && isValidSchoolMember(incoming(), schoolId, memberUid)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -484,7 +485,7 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/schools/$(schoolId)).data.credHash == incoming().credHash
             )
           );
-        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(memberUid)
           && isValidSchoolMember(incoming(), schoolId, memberUid)
           && incoming().uid == existing().uid
           && incoming().schoolId == existing().schoolId
@@ -499,7 +500,7 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/schools/$(schoolId)).data.credHash == incoming().credHash
             )
           );
-        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(memberUid)
           && (request.auth.uid == memberUid || isAdmin());
       }
 
@@ -507,17 +508,17 @@ service cloud.firestore {
       // SUBCOLLECTION: /schools/{schoolId}/rkt/{rktId}
       // -----------------------------------------------------------------------
       match /rkt/{rktId} {
-        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(rktId)
           && (isAdmin() || isSchoolMember(schoolId));
-        allow list: if isVerifiedUser() && isValidId(schoolId)
+        allow list: if isSignedIn() && isValidId(schoolId)
           && ((isSchoolMember(schoolId) && resource.data.schoolId == schoolId) || isAdmin());
-        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(rktId)
           && isValidSharedRkt(incoming(), schoolId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
           && (isAdmin() || isSchoolMember(schoolId));
-        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(rktId)
           && isValidSharedRkt(incoming(), schoolId)
           && incoming().schoolId == existing().schoolId
           && incoming().createdAt == existing().createdAt
@@ -529,7 +530,7 @@ service cloud.firestore {
               'identifikasi', 'akarMasalah', 'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'updatedAt'
             ]))
           );
-        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(rktId)
           && exists(/databases/$(database)/documents/schools/$(schoolId))
           && (isAdmin() || isSchoolMember(schoolId));
       }
@@ -538,17 +539,17 @@ service cloud.firestore {
       // SUBCOLLECTION: /schools/{schoolId}/arkas/{arkasId}
       // -----------------------------------------------------------------------
       match /arkas/{arkasId} {
-        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(arkasId)
           && (isAdmin() || isSchoolMember(schoolId));
-        allow list: if isVerifiedUser() && isValidId(schoolId)
+        allow list: if isSignedIn() && isValidId(schoolId)
           && ((isSchoolMember(schoolId) && resource.data.schoolId == schoolId) || isAdmin());
-        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(arkasId)
           && isValidSharedArkas(incoming(), schoolId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
           && (isAdmin() || isSchoolMember(schoolId));
-        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(arkasId)
           && isValidSharedArkas(incoming(), schoolId)
           && incoming().schoolId == existing().schoolId
           && incoming().createdAt == existing().createdAt
@@ -560,7 +561,7 @@ service cloud.firestore {
               'kegiatanBenahi', 'kodeArkas', 'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan', 'hargaSatuan', 'updatedAt'
             ]))
           );
-        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(arkasId)
           && exists(/databases/$(database)/documents/schools/$(schoolId))
           && (isAdmin() || isSchoolMember(schoolId));
       }

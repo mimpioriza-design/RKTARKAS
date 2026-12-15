@@ -14,7 +14,7 @@ import {
   createDefaultRaporScores,
   createDefaultState,
 } from './data/pbdBreakdown';
-import { auth, googleProvider } from './firebase';
+import { auth, googleProvider, signInSchoolSilently } from './firebase';
 import {
   approveRegistrationRequestAsAdmin,
   authenticateSharedSchool,
@@ -64,8 +64,11 @@ import {
   buildShareAccessText,
   calculateArkasSubtotal,
   clampScore,
+  classifyFirebaseAuthError,
   evaluateArkasDraftAgainstPagu,
+  extractFirebaseErrorCode,
   formatRupiah,
+  getGoogleSignInErrorMessage,
   isCloudAdminEmail,
   sanitizeLogoUrl,
   sanitizePaguBos,
@@ -128,6 +131,7 @@ function PbdPortalApp() {
   );
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [anonymousAuthDisabled, setAnonymousAuthDisabled] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [portalLogoUrl, setPortalLogoUrl] = useState<string>(() => loadPortalLogo());
 
@@ -332,15 +336,19 @@ function PbdPortalApp() {
         return;
       }
 
-      // Verified non-admin user: check their registration status + hydrate active school if any
-      setRegistrationLoading(true);
-      try {
-        const myReq = await fetchMyRegistrationRequest(user.uid);
-        setMyRegistration(myReq);
-      } catch {
+      // Verified non-admin Google user: check their self-registration status
+      if (user.emailVerified && !user.isAnonymous) {
+        setRegistrationLoading(true);
+        try {
+          const myReq = await fetchMyRegistrationRequest(user.uid);
+          setMyRegistration(myReq);
+        } catch {
+          setMyRegistration(null);
+        } finally {
+          setRegistrationLoading(false);
+        }
+      } else {
         setMyRegistration(null);
-      } finally {
-        setRegistrationLoading(false);
       }
 
       if (sessionRef.current.role === 'school' && sessionRef.current.schoolId) {
@@ -377,7 +385,8 @@ function PbdPortalApp() {
       }
     } catch (err) {
       console.error(err);
-      showToast('Gagal masuk dengan akun Google.', 'error');
+      const msg = getGoogleSignInErrorMessage(extractFirebaseErrorCode(err));
+      showToast(msg, 'error');
     }
   };
 
@@ -400,6 +409,39 @@ function PbdPortalApp() {
 
   const handleForceCloudSync = async () => {
     if (!firebaseUser) {
+      if (activeSchool && activeSchool.password) {
+        setCloudSyncing(true);
+        try {
+          const anonCred = await signInSchoolSilently();
+          const verified = await authenticateSharedSchool(
+            anonCred.user.uid,
+            activeSchool.username,
+            activeSchool.password
+          );
+          if (verified) {
+            await updateSharedSchoolMetadata(activeSchool);
+            setLocalUnsyncedChanges(false);
+            showToast('Data sekolah berhasil disinkronkan ke Cloud secara otomatis!');
+            return;
+          }
+          showToast(
+            'Akun sekolah ini belum tersimpan di Cloud Admin. Hubungi Admin agar menyimpan sekolah ke Cloud.',
+            'info'
+          );
+          return;
+        } catch (err) {
+          const kind = classifyFirebaseAuthError(extractFirebaseErrorCode(err));
+          if (kind === 'anonymous_disabled') {
+            showToast(
+              'Mode otomatis tanpa Google belum diaktifkan di Firebase Console Admin (Authentication → Anonymous).',
+              'error'
+            );
+            return;
+          }
+        } finally {
+          setCloudSyncing(false);
+        }
+      }
       await handleGoogleSignIn();
       return;
     }
@@ -458,12 +500,12 @@ function PbdPortalApp() {
     requestedUsername: string;
   }): Promise<string | null> => {
     let user = firebaseUserRef.current;
-    if (!user) {
+    if (!user || user.isAnonymous || !user.emailVerified) {
       try {
         const cred = await signInWithPopup(auth, googleProvider);
         user = cred.user;
-      } catch {
-        return 'Pilih akun Google sekolah Anda saat diminta untuk mengirim permintaan pendaftaran.';
+      } catch (err) {
+        return getGoogleSignInErrorMessage(extractFirebaseErrorCode(err));
       }
     }
 
@@ -702,12 +744,15 @@ function PbdPortalApp() {
       try {
         const cloudSchool = await authenticateSharedSchool(currentUser.uid, username, password);
         if (cloudSchool) {
+          setAnonymousAuthDisabled(false);
           setPortalState((prev) => ({
             schools: upsertSchoolInList(prev.schools, cloudSchool),
           }));
           setSession({ role: 'school', schoolId: cloudSchool.id, inspectingFromAdmin: false });
           setLocalUnsyncedChanges(false);
-          showToast(`Berhasil masuk sebagai ${cloudSchool.identity.namaSekolah} (Cloud Aktif)`);
+          showToast(
+            `Berhasil masuk sebagai ${cloudSchool.identity.namaSekolah} — data otomatis tersimpan ke Cloud!`
+          );
           return null;
         }
       } catch (err) {
@@ -717,29 +762,79 @@ function PbdPortalApp() {
         setCloudSyncing(false);
       }
 
-      if (isCloudAdminRef.current) {
-        const localMatch = portalStateRef.current.schools.find(
-          (s) => s.username.toLowerCase() === username.toLowerCase() && s.password === password
-        );
-        if (localMatch) {
-          setSession({ role: 'school', schoolId: localMatch.id, inspectingFromAdmin: false });
-          showToast(`Berhasil masuk sebagai ${localMatch.identity.namaSekolah}`);
-          return null;
-        }
+      const localMatch = portalStateRef.current.schools.find(
+        (s) => s.username.toLowerCase() === username.toLowerCase() && s.password === password
+      );
+      if (localMatch) {
+        setSession({ role: 'school', schoolId: localMatch.id, inspectingFromAdmin: false });
+        showToast(`Berhasil masuk sebagai ${localMatch.identity.namaSekolah}`);
+        return null;
       }
 
-      return 'Username atau password Sekolah tidak sesuai di database Cloud. Pastikan Admin sudah menghubungkan Google Admin saat membuat akun.';
+      return 'Username atau password Sekolah tidak sesuai di database Cloud. Pastikan username & password benar dan Admin sudah menyimpannya ke Cloud.';
     }
 
-    const localMatch = portalStateRef.current.schools.find(
-      (s) => s.username.toLowerCase() === username.toLowerCase() && s.password === password
-    );
-    if (localMatch) {
-      setSession({ role: 'school', schoolId: localMatch.id, inspectingFromAdmin: false });
-      showToast(`Berhasil masuk sebagai ${localMatch.identity.namaSekolah}`);
-      return null;
-    }
+    // No active Firebase Auth session yet -> automatically create a silent Cloud session
+    // (no Google popup / no Gmail required!)
+    setCloudSyncing(true);
+    try {
+      const anonCred = await signInSchoolSilently();
+      setAnonymousAuthDisabled(false);
+      const cloudSchool = await authenticateSharedSchool(anonCred.user.uid, username, password);
+      if (cloudSchool) {
+        setPortalState((prev) => ({
+          schools: upsertSchoolInList(prev.schools, cloudSchool),
+        }));
+        setSession({ role: 'school', schoolId: cloudSchool.id, inspectingFromAdmin: false });
+        setLocalUnsyncedChanges(false);
+        showToast(
+          `Berhasil masuk sebagai ${cloudSchool.identity.namaSekolah} — data otomatis tersimpan ke Cloud!`
+        );
+        return null;
+      }
 
+      // Check local demo / cached schools if not in Cloud yet
+      const localMatchAfterAnon = portalStateRef.current.schools.find(
+        (s) => s.username.toLowerCase() === username.toLowerCase() && s.password === password
+      );
+      if (localMatchAfterAnon) {
+        setSession({ role: 'school', schoolId: localMatchAfterAnon.id, inspectingFromAdmin: false });
+        showToast(`Berhasil masuk sebagai ${localMatchAfterAnon.identity.namaSekolah}`);
+        return null;
+      }
+
+      return 'Username atau password Sekolah tidak ditemukan di database Cloud. Pastikan username & password benar dan sudah disimpan Admin ke Cloud.';
+    } catch (err) {
+      console.error(err);
+      const errorKind = classifyFirebaseAuthError(extractFirebaseErrorCode(err));
+
+      // Always allow built-in demo / locally cached schools even when offline or Anonymous Auth is disabled
+      const localMatch = portalStateRef.current.schools.find(
+        (s) => s.username.toLowerCase() === username.toLowerCase() && s.password === password
+      );
+      if (localMatch) {
+        setSession({ role: 'school', schoolId: localMatch.id, inspectingFromAdmin: false });
+        showToast(`Berhasil masuk sebagai ${localMatch.identity.namaSekolah} (Mode Lokal)`);
+        return null;
+      }
+
+      if (errorKind === 'anonymous_disabled') {
+        setAnonymousAuthDisabled(true);
+        return 'Login otomatis tanpa Google belum diaktifkan Admin di Firebase Console (Authentication → Sign-in method → Anonymous → Enable). Untuk masuk sekarang, klik "Masuk dengan Google Sekolah" di bawah menggunakan akun Gmail sekolah Anda sendiri (bukan Gmail Admin).';
+      }
+      if (errorKind === 'network_error') {
+        return 'Tidak dapat terhubung ke server Cloud. Periksa koneksi internet Anda lalu coba lagi.';
+      }
+      return 'Gagal membuat sesi Cloud otomatis. Periksa koneksi internet atau gunakan tombol "Masuk dengan Google Sekolah" di bawah.';
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleSchoolLoginWithGoogle = async (
+    username: string,
+    password: string
+  ): Promise<string | null> => {
     setCloudSyncing(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -753,10 +848,12 @@ function PbdPortalApp() {
         showToast(`Berhasil masuk sebagai ${cloudSchool.identity.namaSekolah} (Tersinkron Cloud)`);
         return null;
       }
-      return 'Username atau password Sekolah tidak ditemukan di database Cloud. Pastikan Admin sudah menghubungkan Google Admin saat membuat sekolah.';
+      return 'Username atau password Sekolah tidak ditemukan di database Cloud. Pastikan Admin sudah menyimpan akun sekolah ke Cloud.';
     } catch (err) {
       console.error(err);
-      return 'Hubungkan akun Google saat diminta agar sistem dapat memeriksa username & password sekolah dari database Cloud.';
+      const msg = getGoogleSignInErrorMessage(extractFirebaseErrorCode(err));
+      showToast(msg, 'error');
+      return msg;
     } finally {
       setCloudSyncing(false);
     }
@@ -1230,6 +1327,8 @@ function PbdPortalApp() {
           schools={portalState.schools}
           portalLogoUrl={portalLogoUrl}
           onLogin={handleLogin}
+          onSchoolLoginWithGoogle={handleSchoolLoginWithGoogle}
+          anonymousAuthDisabled={anonymousAuthDisabled}
           firebaseUser={firebaseUser}
           cloudSyncing={cloudSyncing}
           myRegistration={myRegistration}

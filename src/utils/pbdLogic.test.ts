@@ -14,12 +14,15 @@ import {
   calculateDocumentReadiness,
   calculatePaguSummary,
   calculateSchoolBudget,
+  classifyFirebaseAuthError,
   computeSchoolCredentialHash,
   evaluateArkasDraftAgainstPagu,
+  extractFirebaseErrorCode,
   filterArkasCatalog,
   formatMonthsToBulan,
   formatRupiah,
   getCapaianInfo,
+  getGoogleSignInErrorMessage,
   getNextAvailableMonth,
   isCloudAdminEmail,
   isRaporIndicatorInRkt,
@@ -529,6 +532,22 @@ test('printable HTML and PDF exports render custom logo and Pagu BOS Dinas rows 
   const pdfOutput = doc.output('arraybuffer');
   assert.ok(pdfOutput.byteLength > 1000);
 });
+
+test('Firebase auth error classifier maps anonymous-disabled, popup, and domain errors accurately', () => {
+  assert.equal(extractFirebaseErrorCode({ code: 'auth/operation-not-allowed' }), 'auth/operation-not-allowed');
+  assert.equal(extractFirebaseErrorCode(new Error('plain')), '');
+  assert.equal(classifyFirebaseAuthError('auth/operation-not-allowed'), 'anonymous_disabled');
+  assert.equal(classifyFirebaseAuthError('auth/admin-restricted-operation'), 'anonymous_disabled');
+  assert.equal(classifyFirebaseAuthError('auth/popup-blocked'), 'popup_blocked');
+  assert.equal(classifyFirebaseAuthError('auth/popup-closed-by-user'), 'popup_cancelled');
+  assert.equal(classifyFirebaseAuthError('auth/unauthorized-domain'), 'unauthorized_domain');
+  assert.equal(classifyFirebaseAuthError('auth/network-request-failed'), 'network_error');
+  assert.equal(classifyFirebaseAuthError('auth/other'), 'unknown');
+
+  assert.ok(getGoogleSignInErrorMessage('auth/popup-blocked').includes('pop-up'));
+  assert.ok(getGoogleSignInErrorMessage('auth/unauthorized-domain').includes('Authorized domains'));
+});
+
 
 
 

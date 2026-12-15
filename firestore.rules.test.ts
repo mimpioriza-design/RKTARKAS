@@ -59,3 +59,11 @@ test('prevents blanket reads, shadow writes, and invalid ARKAS codes', () => {
   assert.ok(rules.includes('data.paguBos >= 0 && data.paguBos <= 100000000000'));
   assert.ok(rules.includes('data.logoUrl is string && data.logoUrl.size() <= 65536'));
 });
+
+test('supports silent school sessions via credHash while keeping Admin and Registration strictly verified-email', () => {
+  assert.match(rules, /function isAdmin\(\)\s*\{\s*return isVerifiedUser\(\)/);
+  assert.match(rules, /match \/registration_requests\/\{applicantUid\}[\s\S]*allow create: if isVerifiedUser\(\)/);
+  assert.match(rules, /match \/school_credentials\/\{credHash\}[\s\S]*allow get: if isSignedIn\(\) && isValidCredHash\(credHash\);/);
+  assert.match(rules, /function isSchoolMember\(schoolId\)\s*\{\s*return isSignedIn\(\)/);
+});
+

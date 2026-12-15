@@ -549,8 +549,57 @@ export function buildShareAccessText(school: SchoolData, appUrl: string): string
     `Username: ${school.username}`,
     `Password: ${school.password}`,
     ``,
-    `Cara masuk: Buka link di atas, pilih tab Sekolah, masukkan Username & Password, lalu klik "Masuk ke Aplikasi" (pilih akun Google saat diminta agar data tersimpan ke Cloud).`,
+    `Cara masuk: Buka link di atas, pilih tab Sekolah, masukkan Username & Password, lalu klik "Masuk ke Aplikasi". Data otomatis tersimpan ke Cloud tanpa perlu login Gmail Admin.`,
   ].join('\n');
+}
+
+export type FirebaseAuthErrorKind =
+  | 'anonymous_disabled'
+  | 'popup_blocked'
+  | 'popup_cancelled'
+  | 'unauthorized_domain'
+  | 'network_error'
+  | 'unknown';
+
+export function extractFirebaseErrorCode(err: unknown): string {
+  if (!err || typeof err !== 'object') return '';
+  const maybeCode = (err as { code?: unknown }).code;
+  return typeof maybeCode === 'string' ? maybeCode : '';
+}
+
+export function classifyFirebaseAuthError(code: string): FirebaseAuthErrorKind {
+  switch (code) {
+    case 'auth/admin-restricted-operation':
+    case 'auth/operation-not-allowed':
+      return 'anonymous_disabled';
+    case 'auth/popup-blocked':
+      return 'popup_blocked';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'popup_cancelled';
+    case 'auth/unauthorized-domain':
+      return 'unauthorized_domain';
+    case 'auth/network-request-failed':
+      return 'network_error';
+    default:
+      return 'unknown';
+  }
+}
+
+export function getGoogleSignInErrorMessage(code: string): string {
+  const kind = classifyFirebaseAuthError(code);
+  switch (kind) {
+    case 'popup_blocked':
+      return 'Jendela login Google diblokir browser. Izinkan pop-up pada browser Anda lalu coba lagi.';
+    case 'popup_cancelled':
+      return 'Login Google dibatalkan sebelum selesai.';
+    case 'unauthorized_domain':
+      return 'Domain aplikasi ini belum diizinkan di Firebase Console (Authentication → Settings → Authorized domains).';
+    case 'network_error':
+      return 'Koneksi internet terganggu saat menghubungi layanan Google. Periksa jaringan lalu coba lagi.';
+    default:
+      return 'Gagal masuk dengan akun Google. Pastikan pop-up diizinkan lalu coba lagi.';
+  }
 }
 
 export function sanitizeRequestedUsername(raw: string): string {

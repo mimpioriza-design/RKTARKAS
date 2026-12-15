@@ -357,11 +357,13 @@ export const SchoolWorkspace: React.FC<SchoolWorkspaceProps> = ({
               type="button"
               onClick={onForceCloudSync}
               disabled={cloudSyncing}
-              aria-label={firebaseUser ? 'Simpan ulang ke Cloud' : 'Simpan Permanen ke Cloud (Google)'}
+              aria-label={firebaseUser ? 'Simpan ulang ke Cloud' : 'Aktifkan Sinkronisasi Cloud'}
               title={
                 firebaseUser
-                  ? `Tersimpan otomatis ke Cloud (${firebaseUser.email || 'Google'}) — klik untuk sinkron ulang`
-                  : 'Hubungkan akun Google agar data tersimpan permanen di Cloud antar perangkat'
+                  ? firebaseUser.isAnonymous
+                    ? 'Tersimpan otomatis ke Cloud (Sesi Sekolah Otomatis — tanpa Gmail). Klik untuk sinkron ulang.'
+                    : `Tersimpan otomatis ke Cloud (${firebaseUser.email || 'Google'}) — klik untuk sinkron ulang`
+                  : 'Klik untuk menyinkronkan data ke Cloud antar perangkat'
               }
               className={`px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 firebaseUser
