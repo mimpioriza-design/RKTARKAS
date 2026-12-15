@@ -1,0 +1,685 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL HARDENED PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCredHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mimpioriza@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isPortalOwner(portalId) {
+      return isVerifiedUser() && request.auth.uid == portalId;
+    }
+
+    // Master Gate for shared school document (uses resource.data.credHash directly)
+    function isSchoolMemberOfDoc(schoolId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid)).data.credHash == resource.data.credHash;
+    }
+
+    // Master Gate for shared school subcollections (checks live parent school credHash for instant revocation)
+    function isSchoolMember(schoolId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/schools/$(schoolId))
+        && exists(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid)).data.credHash
+           == get(/databases/$(database)/documents/schools/$(schoolId)).data.credHash;
+    }
+
+    function isValidRaporScoreValue(val) {
+      return (val is int || val is float) && val >= 0 && val <= 100;
+    }
+
+    function isValidRaporScoresMap(scores) {
+      return scores is map
+        && scores.keys().hasAll(['A1', 'A2', 'A3', 'D1', 'D4', 'D8'])
+        && scores.keys().hasOnly(['A1', 'A2', 'A3', 'D1', 'D4', 'D8'])
+        && isValidRaporScoreValue(scores.A1)
+        && isValidRaporScoreValue(scores.A2)
+        && isValidRaporScoreValue(scores.A3)
+        && isValidRaporScoreValue(scores.D1)
+        && isValidRaporScoreValue(scores.D4)
+        && isValidRaporScoreValue(scores.D8);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS — SHARED MULTI-DEVICE PORTAL
+    // =========================================================================
+    function isValidSharedSchool(data, schoolId) {
+      return data.keys().hasAll([
+          'schoolId', 'username', 'credHash', 'namaSekolah', 'npsn',
+          'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek',
+          'nipKepsek', 'bendahara', 'raporScores', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'username', 'credHash', 'namaSekolah', 'npsn',
+          'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek',
+          'nipKepsek', 'bendahara', 'paguBos', 'logoUrl', 'raporScores', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && isValidCredHash(data.credHash)
+        && data.namaSekolah is string && data.namaSekolah.size() >= 1 && data.namaSekolah.size() <= 160
+        && data.npsn is string && data.npsn.size() <= 32
+        && data.tahun is string && data.tahun.size() >= 1 && data.tahun.size() <= 16
+        && data.kabKota is string && data.kabKota.size() <= 120
+        && data.sumberDana is string && data.sumberDana.size() <= 120
+        && data.tanggal is string && data.tanggal.size() <= 64
+        && data.kepsek is string && data.kepsek.size() <= 120
+        && data.nipKepsek is string && data.nipKepsek.size() <= 40
+        && data.bendahara is string && data.bendahara.size() <= 120
+        && (!('paguBos' in data) || ((data.paguBos is int || data.paguBos is float) && data.paguBos >= 0 && data.paguBos <= 100000000000))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 65536))
+        && isValidRaporScoresMap(data.raporScores)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolAdminMeta(data, schoolId) {
+      return data.keys().hasAll(['schoolId', 'username', 'password', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'username', 'password', 'createdAt', 'updatedAt'])
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && data.password is string && data.password.size() >= 1 && data.password.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolCredentialLookup(data) {
+      return data.keys().hasAll(['schoolId', 'username', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'username', 'createdAt', 'updatedAt'])
+        && isValidId(data.schoolId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolMember(data, schoolId, memberUid) {
+      return data.keys().hasAll(['uid', 'schoolId', 'credHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'schoolId', 'credHash', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == memberUid
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && isValidCredHash(data.credHash)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedRkt(data, schoolId) {
+      return data.keys().hasAll([
+          'schoolId', 'identifikasi', 'akarMasalah',
+          'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'identifikasi', 'akarMasalah',
+          'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.identifikasi is string && data.identifikasi.size() >= 1 && data.identifikasi.size() <= 200
+        && data.akarMasalah is string && data.akarMasalah.size() >= 1 && data.akarMasalah.size() <= 500
+        && data.kegiatanBenahi is string && data.kegiatanBenahi.size() >= 1 && data.kegiatanBenahi.size() <= 500
+        && data.implementasi is string && data.implementasi.size() >= 1 && data.implementasi.size() <= 2000
+        && data.butuhBiaya is string && (data.butuhBiaya == 'Ya' || data.butuhBiaya == 'Tidak')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedArkas(data, schoolId) {
+      return data.keys().hasAll([
+          'schoolId', 'kegiatanBenahi', 'kodeArkas',
+          'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan',
+          'hargaSatuan', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'kegiatanBenahi', 'kodeArkas',
+          'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan',
+          'hargaSatuan', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.kegiatanBenahi is string && data.kegiatanBenahi.size() >= 1 && data.kegiatanBenahi.size() <= 500
+        && data.kodeArkas is string && data.kodeArkas.size() >= 8 && data.kodeArkas.size() <= 16
+        && data.kodeArkas.matches('^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}$')
+        && data.kegiatanArkas is string && data.kegiatanArkas.size() >= 1 && data.kegiatanArkas.size() <= 500
+        && data.uraian is string && data.uraian.size() >= 1 && data.uraian.size() <= 500
+        && data.bulan is string && data.bulan.size() >= 1 && data.bulan.size() <= 120
+        && (data.jumlah is int || data.jumlah is float) && data.jumlah >= 1 && data.jumlah <= 1000000
+        && data.satuan is string && data.satuan.size() >= 1 && data.satuan.size() <= 64
+        && (data.hargaSatuan is int || data.hargaSatuan is float) && data.hargaSatuan >= 0 && data.hargaSatuan <= 10000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationRequest(data, applicantUid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'namaSekolah', 'npsn', 'namaOperator',
+          'requestedUsername', 'status', 'approvedSchoolId',
+          'approvedUsername', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'namaSekolah', 'npsn', 'namaOperator',
+          'requestedUsername', 'status', 'approvedSchoolId',
+          'approvedUsername', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == applicantUid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.namaSekolah is string && data.namaSekolah.size() >= 1 && data.namaSekolah.size() <= 160
+        && data.npsn is string && data.npsn.size() >= 1 && data.npsn.size() <= 32
+        && data.namaOperator is string && data.namaOperator.size() >= 1 && data.namaOperator.size() <= 120
+        && data.requestedUsername is string && data.requestedUsername.size() >= 1 && data.requestedUsername.size() <= 64
+        && data.requestedUsername.matches('^[a-zA-Z0-9_.\\-]+$')
+        && data.status is string && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected')
+        && data.approvedSchoolId is string && data.approvedSchoolId.size() <= 128
+        && data.approvedUsername is string && data.approvedUsername.size() <= 64
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS — LEGACY PER-USER PORTAL (MIGRATION ONLY)
+    // =========================================================================
+    function isValidPortal(data, portalId) {
+      return data.keys().hasAll(['ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == portalId
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchool(data, portalId) {
+      return data.keys().hasAll([
+          'ownerId', 'username', 'password', 'namaSekolah', 'npsn',
+          'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek',
+          'nipKepsek', 'bendahara', 'raporScores', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'username', 'password', 'namaSekolah', 'npsn',
+          'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek',
+          'nipKepsek', 'bendahara', 'raporScores', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == portalId
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && data.password is string && data.password.size() >= 1 && data.password.size() <= 128
+        && data.namaSekolah is string && data.namaSekolah.size() >= 1 && data.namaSekolah.size() <= 160
+        && data.npsn is string && data.npsn.size() <= 32
+        && data.tahun is string && data.tahun.size() >= 1 && data.tahun.size() <= 16
+        && data.kabKota is string && data.kabKota.size() <= 120
+        && data.sumberDana is string && data.sumberDana.size() <= 120
+        && data.tanggal is string && data.tanggal.size() <= 64
+        && data.kepsek is string && data.kepsek.size() <= 120
+        && data.nipKepsek is string && data.nipKepsek.size() <= 40
+        && data.bendahara is string && data.bendahara.size() <= 120
+        && isValidRaporScoresMap(data.raporScores)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRktItem(data, portalId, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'identifikasi', 'akarMasalah',
+          'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'schoolId', 'identifikasi', 'akarMasalah',
+          'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == portalId
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.identifikasi is string && data.identifikasi.size() >= 1 && data.identifikasi.size() <= 200
+        && data.akarMasalah is string && data.akarMasalah.size() >= 1 && data.akarMasalah.size() <= 500
+        && data.kegiatanBenahi is string && data.kegiatanBenahi.size() >= 1 && data.kegiatanBenahi.size() <= 500
+        && data.implementasi is string && data.implementasi.size() >= 1 && data.implementasi.size() <= 2000
+        && data.butuhBiaya is string && (data.butuhBiaya == 'Ya' || data.butuhBiaya == 'Tidak')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArkasItem(data, portalId, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'kegiatanBenahi', 'kodeArkas',
+          'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan',
+          'hargaSatuan', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'schoolId', 'kegiatanBenahi', 'kodeArkas',
+          'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan',
+          'hargaSatuan', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == portalId
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.kegiatanBenahi is string && data.kegiatanBenahi.size() >= 1 && data.kegiatanBenahi.size() <= 500
+        && data.kodeArkas is string && data.kodeArkas.size() >= 8 && data.kodeArkas.size() <= 16
+        && data.kodeArkas.matches('^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}$')
+        && data.kegiatanArkas is string && data.kegiatanArkas.size() >= 1 && data.kegiatanArkas.size() <= 500
+        && data.uraian is string && data.uraian.size() >= 1 && data.uraian.size() <= 500
+        && data.bulan is string && data.bulan.size() >= 1 && data.bulan.size() <= 120
+        && (data.jumlah is int || data.jumlah is float) && data.jumlah >= 1 && data.jumlah <= 1000000
+        && data.satuan is string && data.satuan.size() >= 1 && data.satuan.size() <= 64
+        && (data.hargaSatuan is int || data.hargaSatuan is float) && data.hargaSatuan >= 0 && data.hargaSatuan <= 10000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, adminUid) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION: /admins/{adminUid}
+    // =========================================================================
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid)
+        && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(adminUid)
+        && isValidAdminUser(incoming(), adminUid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(adminUid) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION: /registration_requests/{applicantUid}
+    // Self-registration queue: Applicant creates pending request; Admin approves
+    // =========================================================================
+    match /registration_requests/{applicantUid} {
+      allow get: if isVerifiedUser() && isValidId(applicantUid)
+        && (request.auth.uid == applicantUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(applicantUid)
+        && isValidRegistrationRequest(incoming(), applicantUid)
+        && request.auth.uid == applicantUid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().approvedSchoolId == ''
+        && incoming().approvedUsername == ''
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(applicantUid)
+        && isValidRegistrationRequest(incoming(), applicantUid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && (
+            // Action: Admin Approve & Provision School Atomically
+            (
+              incoming().status == 'approved'
+              && isValidId(incoming().approvedSchoolId)
+              && incoming().approvedUsername.size() >= 1
+              && existsAfter(/databases/$(database)/documents/schools/$(incoming().approvedSchoolId))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'namaSekolah', 'npsn', 'status', 'approvedSchoolId', 'approvedUsername', 'adminNote', 'updatedAt'
+              ])
+            ) ||
+            // Action: Admin Reject Request
+            (
+              incoming().status == 'rejected'
+              && incoming().approvedSchoolId == ''
+              && incoming().approvedUsername == ''
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'approvedSchoolId', 'approvedUsername', 'adminNote', 'updatedAt'
+              ])
+            )
+          )) ||
+          // Action: Applicant Resubmit after Rejection (terminal lock when status == 'approved')
+          (
+            request.auth.uid == applicantUid
+            && existing().status == 'rejected'
+            && incoming().status == 'pending'
+            && incoming().approvedSchoolId == ''
+            && incoming().approvedUsername == ''
+            && incoming().adminNote == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'namaSekolah', 'npsn', 'namaOperator', 'requestedUsername', 'status', 'adminNote', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(applicantUid)
+        && (isAdmin() || (request.auth.uid == applicantUid && existing().status != 'approved'));
+    }
+
+    // =========================================================================
+    // COLLECTION: /school_credentials/{credHash}
+    // Non-enumerable SHA-256(username:password) point-lookup for school login
+    // =========================================================================
+    match /school_credentials/{credHash} {
+      allow get: if isVerifiedUser() && isValidCredHash(credHash);
+      allow list: if false;
+      allow create: if isAdmin() && isValidCredHash(credHash)
+        && isValidSchoolCredentialLookup(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/schools/$(incoming().schoolId));
+      allow update: if isAdmin() && isValidCredHash(credHash)
+        && isValidSchoolCredentialLookup(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['schoolId', 'username', 'updatedAt']);
+      allow delete: if isAdmin() && isValidCredHash(credHash);
+    }
+
+    // =========================================================================
+    // COLLECTION: /schools/{schoolId} (Shared Multi-Device Schools)
+    // =========================================================================
+    match /schools/{schoolId} {
+      allow get: if isVerifiedUser() && isValidId(schoolId)
+        && (isAdmin() || isSchoolMemberOfDoc(schoolId));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(schoolId)
+        && isValidSharedSchool(incoming(), schoolId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(schoolId)
+        && isValidSharedSchool(incoming(), schoolId)
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isSchoolMemberOfDoc(schoolId) && (
+            // Action: Update School Identity Metadata, Logo & Pagu BOS
+            incoming().diff(existing()).affectedKeys().hasOnly(['namaSekolah', 'npsn', 'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek', 'nipKepsek', 'bendahara', 'paguBos', 'logoUrl', 'updatedAt']) ||
+            // Action: Update Rapor Pendidikan Scores
+            incoming().diff(existing()).affectedKeys().hasOnly(['raporScores', 'updatedAt']) ||
+            // Action: Sync School Identity, Logo, Pagu BOS and Rapor Scores
+            incoming().diff(existing()).affectedKeys().hasOnly(['namaSekolah', 'npsn', 'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek', 'nipKepsek', 'bendahara', 'paguBos', 'logoUrl', 'raporScores', 'updatedAt'])
+          ))
+        );
+      allow delete: if isAdmin() && isValidId(schoolId);
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /schools/{schoolId}/admin_meta/{metaId}
+      // Split Collection: Plaintext credentials visible ONLY to Admin
+      // -----------------------------------------------------------------------
+      match /admin_meta/{metaId} {
+        allow get: if isAdmin() && isValidId(schoolId) && metaId == 'credentials';
+        allow list: if isAdmin();
+        allow create: if isAdmin() && isValidId(schoolId) && metaId == 'credentials'
+          && isValidSchoolAdminMeta(incoming(), schoolId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/schools/$(schoolId));
+        allow update: if isAdmin() && isValidId(schoolId) && metaId == 'credentials'
+          && isValidSchoolAdminMeta(incoming(), schoolId)
+          && incoming().schoolId == existing().schoolId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'password', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(schoolId) && metaId == 'credentials';
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /schools/{schoolId}/members/{memberUid}
+      // Cryptographic credential proof or Admin approval grants school access
+      // -----------------------------------------------------------------------
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isAdmin());
+        allow list: if isAdmin();
+        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+          && isValidSchoolMember(incoming(), schoolId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
+          && (
+            isAdmin() ||
+            (
+              request.auth.uid == memberUid
+              && get(/databases/$(database)/documents/school_credentials/$(incoming().credHash)).data.schoolId == schoolId
+              && get(/databases/$(database)/documents/schools/$(schoolId)).data.credHash == incoming().credHash
+            )
+          );
+        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+          && isValidSchoolMember(incoming(), schoolId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().schoolId == existing().schoolId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              request.auth.uid == memberUid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['credHash', 'updatedAt'])
+              && get(/databases/$(database)/documents/school_credentials/$(incoming().credHash)).data.schoolId == schoolId
+              && get(/databases/$(database)/documents/schools/$(schoolId)).data.credHash == incoming().credHash
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isAdmin());
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /schools/{schoolId}/rkt/{rktId}
+      // -----------------------------------------------------------------------
+      match /rkt/{rktId} {
+        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow list: if isVerifiedUser() && isValidId(schoolId)
+          && ((isSchoolMember(schoolId) && resource.data.schoolId == schoolId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+          && isValidSharedRkt(incoming(), schoolId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+          && isValidSharedRkt(incoming(), schoolId)
+          && incoming().schoolId == existing().schoolId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (
+            isAdmin() ||
+            (isSchoolMember(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'identifikasi', 'akarMasalah', 'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(rktId)
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /schools/{schoolId}/arkas/{arkasId}
+      // -----------------------------------------------------------------------
+      match /arkas/{arkasId} {
+        allow get: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow list: if isVerifiedUser() && isValidId(schoolId)
+          && ((isSchoolMember(schoolId) && resource.data.schoolId == schoolId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+          && isValidSharedArkas(incoming(), schoolId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow update: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+          && isValidSharedArkas(incoming(), schoolId)
+          && incoming().schoolId == existing().schoolId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (
+            isAdmin() ||
+            (isSchoolMember(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'kegiatanBenahi', 'kodeArkas', 'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan', 'hargaSatuan', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedUser() && isValidId(schoolId) && isValidId(arkasId)
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+      }
+    }
+
+    // =========================================================================
+    // LEGACY COLLECTION: /portals/{portalId} (Retained for Seamless Migration)
+    // =========================================================================
+    match /portals/{portalId} {
+      allow get: if isVerifiedUser() && isValidId(portalId)
+        && (isPortalOwner(portalId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(portalId)
+        && isValidPortal(incoming(), portalId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isPortalOwner(portalId) || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(portalId)
+        && isValidPortal(incoming(), portalId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isPortalOwner(portalId) && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(portalId)
+        && (isPortalOwner(portalId) || isAdmin());
+
+      match /schools/{schoolId} {
+        allow get: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+          && (isPortalOwner(portalId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(portalId)
+          && ((isPortalOwner(portalId) && resource.data.ownerId == request.auth.uid) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+          && isValidSchool(incoming(), portalId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPortalOwner(portalId) || isAdmin())
+          && (
+            exists(/databases/$(database)/documents/portals/$(portalId)) ||
+            existsAfter(/databases/$(database)/documents/portals/$(portalId))
+          );
+        allow update: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+          && isValidSchool(incoming(), portalId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/portals/$(portalId))
+          && (
+            isAdmin() ||
+            (isPortalOwner(portalId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['namaSekolah', 'npsn', 'username', 'password', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['namaSekolah', 'npsn', 'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek', 'nipKepsek', 'bendahara', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['raporScores', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['username', 'password', 'namaSekolah', 'npsn', 'tahun', 'kabKota', 'sumberDana', 'tanggal', 'kepsek', 'nipKepsek', 'bendahara', 'raporScores', 'updatedAt'])
+            ))
+          );
+        allow delete: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+          && (isPortalOwner(portalId) || isAdmin());
+
+        match /rkt/{rktId} {
+          allow get: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(rktId)
+            && (isPortalOwner(portalId) || isAdmin());
+          allow list: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+            && ((isPortalOwner(portalId) && resource.data.ownerId == request.auth.uid) || isAdmin());
+          allow create: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(rktId)
+            && isValidRktItem(incoming(), portalId, schoolId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && (isPortalOwner(portalId) || isAdmin())
+            && getAfter(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId;
+          allow update: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(rktId)
+            && isValidRktItem(incoming(), portalId, schoolId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().schoolId == existing().schoolId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && get(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId
+            && (
+              isAdmin() ||
+              (isPortalOwner(portalId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                'identifikasi', 'akarMasalah', 'kegiatanBenahi', 'implementasi', 'butuhBiaya', 'updatedAt'
+              ]))
+            );
+          allow delete: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(rktId)
+            && (isPortalOwner(portalId) || isAdmin())
+            && get(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId;
+        }
+
+        match /arkas/{arkasId} {
+          allow get: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(arkasId)
+            && (isPortalOwner(portalId) || isAdmin());
+          allow list: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId)
+            && ((isPortalOwner(portalId) && resource.data.ownerId == request.auth.uid) || isAdmin());
+          allow create: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(arkasId)
+            && isValidArkasItem(incoming(), portalId, schoolId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && (isPortalOwner(portalId) || isAdmin())
+            && getAfter(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId;
+          allow update: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(arkasId)
+            && isValidArkasItem(incoming(), portalId, schoolId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().schoolId == existing().schoolId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && get(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId
+            && (
+              isAdmin() ||
+              (isPortalOwner(portalId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                'kegiatanBenahi', 'kodeArkas', 'kegiatanArkas', 'uraian', 'bulan', 'jumlah', 'satuan', 'hargaSatuan', 'updatedAt'
+              ]))
+            );
+          allow delete: if isVerifiedUser() && isValidId(portalId) && isValidId(schoolId) && isValidId(arkasId)
+            && (isPortalOwner(portalId) || isAdmin())
+            && get(/databases/$(database)/documents/portals/$(portalId)/schools/$(schoolId)).data.ownerId == portalId;
+        }
+      }
+    }
+  }
+}

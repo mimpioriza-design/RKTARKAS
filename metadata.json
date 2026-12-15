@@ -1,0 +1,8 @@
+{
+  "name": "Rapor PBD — RKT & ARKAS",
+  "description": "Portal Multi-Satuan Pendidikan & Koordinator untuk penyusunan Rapor Pendidikan, Rencana Kerja Tahunan (RKT), dan Anggaran ARKAS BOS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,552 @@
+{
+  "entities": {
+    "SharedSchool": {
+      "title": "SharedSchool",
+      "description": "Central multi-device Satuan Pendidikan record (identity, 6 Rapor Pendidikan scores, and active credential hash for password-revocation enforcement; plaintext password isolated in admin_meta).",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "credHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "npsn": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "tahun": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "kabKota": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sumberDana": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tanggal": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "kepsek": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "nipKepsek": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bendahara": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "paguBos": {
+          "type": "number",
+          "description": "Pagu anggaran BOS dari Dinas Pendidikan dalam Rupiah (0 sampai 100000000000)."
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "Data URI gambar logo sekolah/dinas terkompresi (atau URL https) untuk kop surat & header."
+        },
+        "raporScores": {
+          "type": "object",
+          "description": "Map of the 6 priority Rapor Pendidikan scores (A1, A2, A3, D1, D4, D8) from 0 to 100."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "username",
+        "credHash",
+        "namaSekolah",
+        "npsn",
+        "tahun",
+        "kabKota",
+        "sumberDana",
+        "tanggal",
+        "kepsek",
+        "nipKepsek",
+        "bendahara",
+        "raporScores",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolAdminMeta": {
+      "title": "SchoolAdminMeta",
+      "description": "Admin-only isolated credentials record for managing and sharing school access.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["schoolId", "username", "password", "createdAt", "updatedAt"]
+    },
+    "SchoolCredentialLookup": {
+      "title": "SchoolCredentialLookup",
+      "description": "Point-lookup mapping from SHA-256(username:password) to schoolId (non-enumerable, no plaintext secrets).",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["schoolId", "username", "createdAt", "updatedAt"]
+    },
+    "SchoolMember": {
+      "title": "SchoolMember",
+      "description": "Verified Firebase user granted access to a school after proving knowledge of its active credential hash.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "credHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "schoolId", "credHash", "createdAt", "updatedAt"]
+    },
+    "SharedRktItem": {
+      "title": "SharedRktItem",
+      "description": "Rencana Kerja Tahunan (RKT) row belonging to a shared central school.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "identifikasi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "akarMasalah": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "kegiatanBenahi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "implementasi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "butuhBiaya": {
+          "type": "string",
+          "enum": ["Ya", "Tidak"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "identifikasi",
+        "akarMasalah",
+        "kegiatanBenahi",
+        "implementasi",
+        "butuhBiaya",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedArkasItem": {
+      "title": "SharedArkasItem",
+      "description": "ARKAS BOS budget line item belonging to a shared central school.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kegiatanBenahi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "kodeArkas": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}$"
+        },
+        "kegiatanArkas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "uraian": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "bulan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "jumlah": {
+          "type": "number"
+        },
+        "satuan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "hargaSatuan": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "kegiatanBenahi",
+        "kodeArkas",
+        "kegiatanArkas",
+        "uraian",
+        "bulan",
+        "jumlah",
+        "satuan",
+        "hargaSatuan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Portal": {
+      "title": "Portal",
+      "description": "Legacy per-user PBD workspace root retained for one-time migration.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "createdAt", "updatedAt"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Legacy per-user school record retained for one-time migration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "password": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "namaSekolah": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "npsn": { "type": "string", "maxLength": 32 },
+        "tahun": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "kabKota": { "type": "string", "maxLength": 120 },
+        "sumberDana": { "type": "string", "maxLength": 120 },
+        "tanggal": { "type": "string", "maxLength": 64 },
+        "kepsek": { "type": "string", "maxLength": 120 },
+        "nipKepsek": { "type": "string", "maxLength": 40 },
+        "bendahara": { "type": "string", "maxLength": 120 },
+        "raporScores": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "username", "password", "namaSekolah", "npsn", "tahun",
+        "kabKota", "sumberDana", "tanggal", "kepsek", "nipKepsek", "bendahara",
+        "raporScores", "createdAt", "updatedAt"
+      ]
+    },
+    "RktItem": {
+      "title": "RktItem",
+      "description": "Legacy per-user RKT row retained for one-time migration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "identifikasi": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "akarMasalah": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "kegiatanBenahi": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "implementasi": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "butuhBiaya": { "type": "string", "enum": ["Ya", "Tidak"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "schoolId", "identifikasi", "akarMasalah",
+        "kegiatanBenahi", "implementasi", "butuhBiaya", "createdAt", "updatedAt"
+      ]
+    },
+    "ArkasItem": {
+      "title": "ArkasItem",
+      "description": "Legacy per-user ARKAS item retained for one-time migration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kegiatanBenahi": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "kodeArkas": { "type": "string", "minLength": 8, "maxLength": 16, "pattern": "^[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}$" },
+        "kegiatanArkas": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "uraian": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "bulan": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jumlah": { "type": "number" },
+        "satuan": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hargaSatuan": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "schoolId", "kegiatanBenahi", "kodeArkas", "kegiatanArkas",
+        "uraian", "bulan", "jumlah", "satuan", "hargaSatuan", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted system administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "RegistrationRequest": {
+      "title": "RegistrationRequest",
+      "description": "School self-registration request submitted by a verified Google account awaiting Admin approval.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "namaSekolah": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "namaOperator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "requestedUsername": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "approvedSchoolId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "approvedUsername": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "namaSekolah",
+        "npsn",
+        "namaOperator",
+        "requestedUsername",
+        "status",
+        "approvedSchoolId",
+        "approvedUsername",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/SharedSchool" },
+      "description": "Central shared multi-device Satuan Pendidikan documents managed by Admin and accessed by authorized school members."
+    },
+    "/schools/{schoolId}/admin_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SchoolAdminMeta" },
+      "description": "Admin-only credentials metadata subcollection isolated from school members."
+    },
+    "/schools/{schoolId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SchoolMember" },
+      "description": "Authorized verified users linked to a school via cryptographic credential verification."
+    },
+    "/schools/{schoolId}/rkt/{rktId}": {
+      "schema": { "$ref": "#/entities/SharedRktItem" },
+      "description": "Shared RKT planning rows belonging to a central school."
+    },
+    "/schools/{schoolId}/arkas/{arkasId}": {
+      "schema": { "$ref": "#/entities/SharedArkasItem" },
+      "description": "Shared ARKAS BOS budget items belonging to a central school."
+    },
+    "/school_credentials/{credHash}": {
+      "schema": { "$ref": "#/entities/SchoolCredentialLookup" },
+      "description": "Non-enumerable SHA-256(username:password) point-lookup documents enabling cross-device school login."
+    },
+    "/portals/{portalId}": {
+      "schema": { "$ref": "#/entities/Portal" },
+      "description": "Legacy per-user portal document retained for seamless migration."
+    },
+    "/portals/{portalId}/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "Legacy per-user schools subcollection retained for seamless migration."
+    },
+    "/portals/{portalId}/schools/{schoolId}/rkt/{rktId}": {
+      "schema": { "$ref": "#/entities/RktItem" },
+      "description": "Legacy per-user RKT subcollection retained for seamless migration."
+    },
+    "/portals/{portalId}/schools/{schoolId}/arkas/{arkasId}": {
+      "schema": { "$ref": "#/entities/ArkasItem" },
+      "description": "Legacy per-user ARKAS subcollection retained for seamless migration."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted administrator lookup collection."
+    },
+    "/registration_requests/{applicantUid}": {
+      "schema": { "$ref": "#/entities/RegistrationRequest" },
+      "description": "PII-isolated school access requests keyed by verified applicant UID; Admin approves to provision school access."
+    }
+  }
+}
