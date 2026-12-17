@@ -190,6 +190,25 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSchoolRaporUpload(data, schoolId) {
+      return data.keys().hasAll([
+          'schoolId', 'fileName', 'tahunRapor', 'uploadedAtMs', 'entries', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'fileName', 'tahunRapor', 'uploadedAtMs', 'entries', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.schoolId)
+        && data.schoolId == schoolId
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.tahunRapor is string && data.tahunRapor.size() >= 1 && data.tahunRapor.size() <= 16
+        && (data.uploadedAtMs is int || data.uploadedAtMs is float) && data.uploadedAtMs > 0
+        && data.entries is list && data.entries.size() >= 1 && data.entries.size() <= 150
+        && data.entries[0] is map
+        && data.entries[0].keys().hasAll(['kode', 'indikator', 'capaian'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRegistrationRequest(data, applicantUid) {
       return data.keys().hasAll([
           'uid', 'email', 'namaSekolah', 'npsn', 'namaOperator',
@@ -562,6 +581,38 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(arkasId)
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /schools/{schoolId}/rapor_uploads/{uploadId}
+      // Parsed official Rapor Pendidikan file (PDF / Excel) uploaded by school
+      // -----------------------------------------------------------------------
+      match /rapor_uploads/{uploadId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && uploadId == 'latest'
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow list: if isSignedIn() && isValidId(schoolId)
+          && ((isSchoolMember(schoolId) && resource.data.schoolId == schoolId) || isAdmin());
+        allow create: if isSignedIn() && isValidId(schoolId) && uploadId == 'latest'
+          && isValidSchoolRaporUpload(incoming(), schoolId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/schools/$(schoolId))
+          && (isAdmin() || isSchoolMember(schoolId));
+        allow update: if isSignedIn() && isValidId(schoolId) && uploadId == 'latest'
+          && isValidSchoolRaporUpload(incoming(), schoolId)
+          && incoming().schoolId == existing().schoolId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/schools/$(schoolId))
+          && (
+            isAdmin() ||
+            (isSchoolMember(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'tahunRapor', 'uploadedAtMs', 'entries', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && uploadId == 'latest'
           && exists(/databases/$(database)/documents/schools/$(schoolId))
           && (isAdmin() || isSchoolMember(schoolId));
       }

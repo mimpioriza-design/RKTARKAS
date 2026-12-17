@@ -23,6 +23,7 @@ import {
   deleteSharedArkas,
   deleteSharedRkt,
   deleteSharedSchoolAsAdmin,
+  deleteSharedSchoolRaporUpload,
   fetchMyRegistrationRequest,
   hasLocalUnsyncedChanges,
   loadAllRegistrationRequestsAsAdmin,
@@ -43,6 +44,7 @@ import {
   upsertSharedArkasBatch,
   upsertSharedRkt,
   upsertSharedSchoolAccountAsAdmin,
+  upsertSharedSchoolRaporUpload,
 } from './services/pbdStorage';
 import type {
   ArkasItem,
@@ -53,6 +55,7 @@ import type {
   SchoolIdentity,
   SessionState,
   ToastMessage,
+  UploadedRaporReport,
 } from './types/pbd';
 import {
   exportAllSchoolsExcel,
@@ -75,6 +78,7 @@ import {
   sortRegistrationRequests,
   validateAndSanitizeBackup,
 } from './utils/pbdLogic';
+import { extractPriorityScoresFromUploadedRapor } from './utils/raporParser';
 
 function getInitialSession(schools: SchoolData[]): SessionState {
   if (typeof window === 'undefined') {
@@ -420,6 +424,9 @@ function PbdPortalApp() {
           );
           if (verified) {
             await updateSharedSchoolMetadata(activeSchool);
+            if (activeSchool.uploadedRapor) {
+              await upsertSharedSchoolRaporUpload(activeSchool.id, activeSchool.uploadedRapor);
+            }
             setLocalUnsyncedChanges(false);
             showToast('Data sekolah berhasil disinkronkan ke Cloud secara otomatis!');
             return;
@@ -469,6 +476,9 @@ function PbdPortalApp() {
       setCloudSyncing(true);
       try {
         await updateSharedSchoolMetadata(activeSchool);
+        if (activeSchool.uploadedRapor) {
+          await upsertSharedSchoolRaporUpload(activeSchool.id, activeSchool.uploadedRapor);
+        }
         setLocalUnsyncedChanges(false);
         showToast('Data sekolah berhasil disimpan ke Cloud Firebase!');
       } catch (err) {
@@ -899,6 +909,67 @@ function PbdPortalApp() {
     }));
     showToast('Skor Rapor Pendidikan diperbarui.');
     scheduleSchoolCloudSync(updatedSchool);
+  };
+
+  const handleUploadRaporReport = (report: UploadedRaporReport) => {
+    if (!activeSchool) return;
+    const { nextScores, matchedCount } = extractPriorityScoresFromUploadedRapor(
+      report,
+      activeSchool.raporScores
+    );
+    const updatedSchool: SchoolData = {
+      ...activeSchool,
+      raporScores: nextScores,
+      uploadedRapor: report,
+    };
+
+    setPortalState((prev) => ({
+      schools: prev.schools.map((s) => (s.id === activeSchool.id ? updatedSchool : s)),
+    }));
+    showToast(
+      `Rapor "${report.fileName}" berhasil dibaca (${report.entries.length} indikator, ${matchedCount}/6 prioritas terisi otomatis)!`
+    );
+
+    if (firebaseUser) {
+      setCloudSyncing(true);
+      void Promise.all([
+        updateSharedSchoolMetadata(updatedSchool),
+        upsertSharedSchoolRaporUpload(activeSchool.id, report),
+      ])
+        .then(() => setLocalUnsyncedChanges(false))
+        .catch(() => {
+          setLocalUnsyncedChanges(true);
+          showToast('File terbaca lokal, tetapi gagal menyinkronkan ke Cloud.', 'error');
+        })
+        .finally(() => setCloudSyncing(false));
+    } else {
+      setLocalUnsyncedChanges(true);
+    }
+  };
+
+  const handleClearUploadedRapor = () => {
+    if (!activeSchool) return;
+    const updatedSchool: SchoolData = {
+      ...activeSchool,
+      uploadedRapor: null,
+    };
+    setPortalState((prev) => ({
+      schools: prev.schools.map((s) => (s.id === activeSchool.id ? updatedSchool : s)),
+    }));
+    showToast('Lampiran file Rapor Pendidikan dihapus. Skor prioritas tetap tersimpan.', 'info');
+
+    if (firebaseUser) {
+      setCloudSyncing(true);
+      void deleteSharedSchoolRaporUpload(activeSchool.id)
+        .then(() => setLocalUnsyncedChanges(false))
+        .catch(() => {
+          setLocalUnsyncedChanges(true);
+          showToast('Gagal menghapus lampiran Rapor di Cloud.', 'error');
+        })
+        .finally(() => setCloudSyncing(false));
+    } else {
+      setLocalUnsyncedChanges(true);
+    }
   };
 
   const handleSaveRkt = (payload: Omit<RktItem, 'id'>, editId: string | null) => {
@@ -1388,6 +1459,8 @@ function PbdPortalApp() {
           onLogout={handleLogout}
           onUpdateIdentity={handleUpdateIdentity}
           onUpdateRaporScore={handleUpdateRaporScore}
+          onUploadRaporReport={handleUploadRaporReport}
+          onClearUploadedRapor={handleClearUploadedRapor}
           onOpenRktModal={(editingItem, prefillIndikator = '') =>
             setRktModalState({ isOpen: true, editingItem, prefillIndikator })
           }

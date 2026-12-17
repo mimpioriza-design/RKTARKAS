@@ -14,7 +14,7 @@ test('firestore.rules begins with rules_version 2 and default-deny catch-all', (
 
 test('every collection in firebase-blueprint.json has an explicit match block in firestore.rules', () => {
   const paths = Object.keys(blueprint.firestore);
-  assert.equal(paths.length, 12);
+  assert.equal(paths.length, 13);
   for (const colPath of paths) {
     const lastSegment = colPath.split('/').slice(-2).join('/');
     assert.ok(
@@ -66,4 +66,11 @@ test('supports silent school sessions via credHash while keeping Admin and Regis
   assert.match(rules, /match \/school_credentials\/\{credHash\}[\s\S]*allow get: if isSignedIn\(\) && isValidCredHash\(credHash\);/);
   assert.match(rules, /function isSchoolMember\(schoolId\)\s*\{\s*return isSignedIn\(\)/);
 });
+
+test('enforces strict schema and array bounds on uploaded Rapor Pendidikan documents', () => {
+  assert.match(rules, /match \/rapor_uploads\/\{uploadId\}[\s\S]*uploadId == 'latest'/);
+  assert.ok(rules.includes('data.entries is list && data.entries.size() >= 1 && data.entries.size() <= 150'));
+  assert.ok(rules.includes("data.entries[0].keys().hasAll(['kode', 'indikator', 'capaian'])"));
+});
+
 

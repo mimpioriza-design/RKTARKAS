@@ -39,20 +39,29 @@ export const RktModal: React.FC<RktModalProps> = ({
       setImplementasi(editingItem.implementasi);
       setButuhBiaya(editingItem.butuhBiaya);
     } else if (prefillIndikator) {
-      const entry = PBD_BREAKDOWN_DB.find((p) => p.indikator === prefillIndikator);
-      setWizardIndikator(prefillIndikator);
-      if (entry && entry.paket.length > 0) {
-        const pk = entry.paket[0];
+      const exactEntry = PBD_BREAKDOWN_DB.find(
+        (p) =>
+          p.indikator.toLowerCase() === prefillIndikator.toLowerCase() ||
+          prefillIndikator.toLowerCase().startsWith(`${p.kodeIndikator.toLowerCase()} `)
+      );
+      if (exactEntry && exactEntry.paket.length > 0) {
+        const pk = exactEntry.paket[0];
+        setWizardIndikator(exactEntry.indikator);
         setWizardPaketIdx('0');
-        setIdentifikasi(entry.indikator);
+        setIdentifikasi(exactEntry.indikator);
         setAkarMasalah(pk.akarMasalah);
         setKegiatanBenahi(pk.kegiatanBenahi);
         setImplementasi(pk.implementasi);
         setButuhBiaya(pk.butuhBiaya);
       } else {
+        // Check if sub-indicator belongs to a priority parent (e.g. D.1.1 -> D.1)
+        const parentEntry = PBD_BREAKDOWN_DB.find((p) =>
+          prefillIndikator.toLowerCase().startsWith(`${p.kodeIndikator.toLowerCase()}.`)
+        );
+        setWizardIndikator(parentEntry ? parentEntry.indikator : '');
         setWizardPaketIdx('');
         setIdentifikasi(prefillIndikator);
-        setAkarMasalah('');
+        setAkarMasalah(parentEntry ? prefillIndikator : '');
         setKegiatanBenahi('');
         setImplementasi('');
         setButuhBiaya('Ya');

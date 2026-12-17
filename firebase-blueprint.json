@@ -319,6 +319,53 @@
         "updatedAt"
       ]
     },
+    "SchoolRaporUpload": {
+      "title": "SchoolRaporUpload",
+      "description": "Parsed official Kemendikdasmen Rapor Pendidikan file (PDF/Excel) uploaded by a school, containing all indicators, official Capaian labels, scores, and YoY deltas.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "tahunRapor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "uploadedAtMs": {
+          "type": "number"
+        },
+        "entries": {
+          "type": "array",
+          "description": "Up to 150 parsed Rapor Pendidikan indicators with kode, indikator, capaian, skor, perubahan, and peringkat."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "fileName",
+        "tahunRapor",
+        "uploadedAtMs",
+        "entries",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Portal": {
       "title": "Portal",
       "description": "Legacy per-user PBD workspace root retained for one-time migration.",
@@ -519,6 +566,10 @@
     "/schools/{schoolId}/arkas/{arkasId}": {
       "schema": { "$ref": "#/entities/SharedArkasItem" },
       "description": "Shared ARKAS BOS budget items belonging to a central school."
+    },
+    "/schools/{schoolId}/rapor_uploads/{uploadId}": {
+      "schema": { "$ref": "#/entities/SchoolRaporUpload" },
+      "description": "Latest parsed official Rapor Pendidikan file uploaded by a school (keyed at uploadId = latest)."
     },
     "/school_credentials/{credHash}": {
       "schema": { "$ref": "#/entities/SchoolCredentialLookup" },

@@ -22,6 +22,7 @@ import type {
   RktItem,
   SchoolData,
   SessionState,
+  UploadedRaporReport,
 } from '../types/pbd';
 import {
   BLUEPRINT_LIMITS,
@@ -39,6 +40,7 @@ import {
   suggestUsernameFromSchoolName,
   validateAndSanitizeBackup,
 } from '../utils/pbdLogic';
+import { sanitizeUploadedRapor } from '../utils/raporParser';
 
 const LOCAL_STORAGE_KEY = 'rapor_pbd_rkt_arkas_state_v1';
 const SESSION_STORAGE_KEY = 'rapor_pbd_session_v1';
@@ -217,6 +219,28 @@ function toSharedArkasCreatePayload(schoolId: string, item: ArkasItem) {
   };
 }
 
+function toSharedRaporUploadUpdateFields(report: UploadedRaporReport) {
+  const safe = sanitizeUploadedRapor(report);
+  if (!safe) return null;
+  return {
+    fileName: safe.fileName,
+    tahunRapor: safe.tahunRapor,
+    uploadedAtMs: safe.uploadedAtMs,
+    entries: safe.entries,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function toSharedRaporUploadCreatePayload(schoolId: string, report: UploadedRaporReport) {
+  const fields = toSharedRaporUploadUpdateFields(report);
+  if (!fields) return null;
+  return {
+    schoolId,
+    ...fields,
+    createdAt: serverTimestamp(),
+  };
+}
+
 type BatchOp =
   | { type: 'set'; ref: DocumentReference; data: Record<string, unknown> }
   | { type: 'update'; ref: DocumentReference; data: Record<string, unknown> }
@@ -323,7 +347,11 @@ async function readLegacyPortalIfAny(uid: string): Promise<PortalState | null> {
 
 async function readSharedSchoolSubcollections(
   schoolId: string
-): Promise<{ rktList: RktItem[]; arkasList: ArkasItem[] }> {
+): Promise<{
+  rktList: RktItem[];
+  arkasList: ArkasItem[];
+  uploadedRapor: UploadedRaporReport | null;
+}> {
   const rktPath = `schools/${schoolId}/rkt`;
   const arkasPath = `schools/${schoolId}/arkas`;
 
@@ -353,6 +381,16 @@ async function readSharedSchoolSubcollections(
     handleFirestoreError(error, OperationType.LIST, arkasPath);
   }
 
+  let uploadedRapor: UploadedRaporReport | null = null;
+  try {
+    const raporSnap = await getDoc(doc(db, 'schools', schoolId, 'rapor_uploads', 'latest'));
+    if (raporSnap.exists()) {
+      uploadedRapor = sanitizeUploadedRapor(raporSnap.data());
+    }
+  } catch {
+    uploadedRapor = null;
+  }
+
   const rktList: RktItem[] = rktSnap.docs.map((rDoc) => {
     const r = rDoc.data();
     return {
@@ -380,7 +418,7 @@ async function readSharedSchoolSubcollections(
     };
   });
 
-  return { rktList, arkasList };
+  return { rktList, arkasList, uploadedRapor };
 }
 
 /**
@@ -516,6 +554,18 @@ export async function syncSharedPortalAsAdmin(state: PortalState): Promise<void>
           });
         }
       }
+
+      if (sch.uploadedRapor) {
+        const raporRef = doc(db, 'schools', schoolId, 'rapor_uploads', 'latest');
+        const raporSnap = schoolExists ? await getDoc(raporRef) : null;
+        if (raporSnap?.exists()) {
+          const updateData = toSharedRaporUploadUpdateFields(sch.uploadedRapor);
+          if (updateData) ops.push({ type: 'update', ref: raporRef, data: updateData });
+        } else {
+          const createData = toSharedRaporUploadCreatePayload(schoolId, sch.uploadedRapor);
+          if (createData) ops.push({ type: 'set', ref: raporRef, data: createData });
+        }
+      }
     }
 
     await commitBatchOps(ops);
@@ -574,7 +624,7 @@ export async function loadSharedPortalAsAdmin(
       // Fallback empty if meta doc missing
     }
 
-    const { rktList, arkasList } = await readSharedSchoolSubcollections(schoolId);
+    const { rktList, arkasList, uploadedRapor } = await readSharedSchoolSubcollections(schoolId);
 
     schools.push({
       id: schoolId,
@@ -594,6 +644,7 @@ export async function loadSharedPortalAsAdmin(
         logoUrl: sanitizeLogoUrl(d.logoUrl),
       },
       raporScores: raporScoresMapToList(d.raporScores),
+      uploadedRapor,
       rktList,
       arkasList,
     });
@@ -628,7 +679,7 @@ export async function loadSingleSharedSchool(
 
   if (!sSnap.exists()) return null;
   const d = sSnap.data();
-  const { rktList, arkasList } = await readSharedSchoolSubcollections(schoolId);
+  const { rktList, arkasList, uploadedRapor } = await readSharedSchoolSubcollections(schoolId);
 
   return {
     id: schoolId,
@@ -648,6 +699,7 @@ export async function loadSingleSharedSchool(
       logoUrl: sanitizeLogoUrl(d.logoUrl),
     },
     raporScores: raporScoresMapToList(d.raporScores),
+    uploadedRapor,
     rktList,
     arkasList,
   };
@@ -716,6 +768,44 @@ export async function updateSharedSchoolMetadata(school: SchoolData): Promise<vo
     await updateDoc(doc(db, 'schools', schoolId), toSchoolMetadataUpdateFields(school));
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertSharedSchoolRaporUpload(
+  schoolIdRaw: string,
+  report: UploadedRaporReport
+): Promise<void> {
+  const schoolId = sanitizeDocId(schoolIdRaw, 'sch');
+  const path = `schools/${schoolId}/rapor_uploads/latest`;
+  const ref = doc(db, 'schools', schoolId, 'rapor_uploads', 'latest');
+  const updateData = toSharedRaporUploadUpdateFields(report);
+  const createData = toSharedRaporUploadCreatePayload(schoolId, report);
+  if (!updateData || !createData) return;
+
+  try {
+    try {
+      await updateDoc(ref, updateData);
+    } catch (err) {
+      if (isNotFoundFirestoreError(err)) {
+        await setDoc(ref, createData);
+      } else {
+        throw err;
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteSharedSchoolRaporUpload(schoolIdRaw: string): Promise<void> {
+  const schoolId = sanitizeDocId(schoolIdRaw, 'sch');
+  const path = `schools/${schoolId}/rapor_uploads/latest`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId, 'rapor_uploads', 'latest'));
+  } catch (error) {
+    if (!isNotFoundFirestoreError(error)) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
   }
 }
 
@@ -836,6 +926,10 @@ export async function deleteSharedSchoolAsAdmin(school: SchoolData): Promise<voi
     ops.push({
       type: 'delete',
       ref: doc(db, 'schools', schoolId, 'admin_meta', 'credentials'),
+    });
+    ops.push({
+      type: 'delete',
+      ref: doc(db, 'schools', schoolId, 'rapor_uploads', 'latest'),
     });
 
     for (const r of school.rktList) {

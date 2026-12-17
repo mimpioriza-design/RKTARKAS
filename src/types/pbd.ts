@@ -82,12 +82,36 @@ export interface ArkasItem {
   hargaSatuan: number;
 }
 
+export type UploadedRaporCapaian = 'Baik' | 'Sedang' | 'Kurang' | 'Tidak Tersedia';
+
+export interface UploadedRaporEntry {
+  kode: string;
+  indikator: string;
+  capaian: UploadedRaporCapaian;
+  capaianDetail: string;
+  skor: number | null;
+  skorLabel: string;
+  perubahan: string;
+  skorTahunLalu: string;
+  peringkatKabKota: string;
+  peringkatNasional: string;
+  sumberData: string;
+}
+
+export interface UploadedRaporReport {
+  fileName: string;
+  tahunRapor: string;
+  uploadedAtMs: number;
+  entries: UploadedRaporEntry[];
+}
+
 export interface SchoolData {
   id: string;
   username: string;
   password: string;
   identity: SchoolIdentity;
   raporScores: RaporScoreItem[];
+  uploadedRapor?: UploadedRaporReport | null;
   rktList: RktItem[];
   arkasList: ArkasItem[];
 }

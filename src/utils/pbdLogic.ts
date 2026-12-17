@@ -1,4 +1,5 @@
 import { PBD_BREAKDOWN_DB, createDefaultRaporScores } from '../data/pbdBreakdown';
+import { sanitizeUploadedRapor } from './raporParser';
 import type {
   ArkasCatalogItem,
   ArkasItem,
@@ -52,7 +53,7 @@ export function sanitizeString(value: unknown, maxLength: number): string {
 export function clampScore(value: unknown): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
-  return Math.round(Math.max(0, Math.min(100, num)) * 10) / 10;
+  return Math.round(Math.max(0, Math.min(100, num)) * 100) / 100;
 }
 
 export function sanitizePaguBos(value: unknown): number {
@@ -455,6 +456,7 @@ export function validateAndSanitizeBackup(parsed: unknown): PortalState | null {
         logoUrl: sanitizeLogoUrl(rawId.logoUrl ?? rawSch.logoUrl),
       },
       raporScores,
+      uploadedRapor: sanitizeUploadedRapor(rawSch.uploadedRapor),
       rktList,
       arkasList,
     });
@@ -502,6 +504,12 @@ export function mergePortalStates(
       },
       raporScores:
         localSch.raporScores.length > 0 ? localSch.raporScores : cloudSch.raporScores,
+      uploadedRapor:
+        localSch.uploadedRapor && cloudSch.uploadedRapor
+          ? localSch.uploadedRapor.uploadedAtMs >= cloudSch.uploadedRapor.uploadedAtMs
+            ? localSch.uploadedRapor
+            : cloudSch.uploadedRapor
+          : localSch.uploadedRapor ?? cloudSch.uploadedRapor ?? null,
       rktList: Array.from(rktById.values()),
       arkasList: Array.from(arkasById.values()),
     };

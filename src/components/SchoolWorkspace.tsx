@@ -35,6 +35,7 @@ import type {
   RktItem,
   SchoolData,
   SchoolIdentity,
+  UploadedRaporReport,
   WorkspaceTab,
 } from '../types/pbd';
 import { compressLogoFileToDataUrl } from '../utils/logoHelper';
@@ -61,6 +62,7 @@ import {
   downloadPrintableHtml,
   printSchoolDocument,
 } from '../utils/printDocument';
+import { RaporEducationPanel } from './RaporEducationPanel';
 import { TablePagination } from './TablePagination';
 
 interface SchoolWorkspaceProps {
@@ -75,6 +77,8 @@ interface SchoolWorkspaceProps {
   onLogout: () => void;
   onUpdateIdentity: (nextIdentity: SchoolIdentity) => void;
   onUpdateRaporScore: (index: number, nextScore: number) => void;
+  onUploadRaporReport: (report: UploadedRaporReport) => void;
+  onClearUploadedRapor: () => void;
   onOpenRktModal: (editingItem: RktItem | null, prefillIndikator?: string) => void;
   onDeleteRktItem: (rktId: string) => void;
   onOpenArkasModal: (editingItem: ArkasItem | null, prefillBenahi?: string) => void;
@@ -102,6 +106,8 @@ export const SchoolWorkspace: React.FC<SchoolWorkspaceProps> = ({
   onLogout,
   onUpdateIdentity,
   onUpdateRaporScore,
+  onUploadRaporReport,
+  onClearUploadedRapor,
   onOpenRktModal,
   onDeleteRktItem,
   onOpenArkasModal,
@@ -988,109 +994,17 @@ export const SchoolWorkspace: React.FC<SchoolWorkspaceProps> = ({
         )}
 
         {/* ===================================================== */}
-        {/* PANEL 2: LAPORAN RAPOR PENDIDIKAN (6 INDIKATOR)       */}
+        {/* PANEL 2: LAPORAN RAPOR PENDIDIKAN (UNGGAH & PRIORITAS)*/}
         {/* ===================================================== */}
         {activeTab === 'rapor' && (
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4 no-print">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  2. Laporan Rapor Pendidikan (Indikator Prioritas PBD)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Ubah skor capaian sekolah Anda, lalu klik <strong>Tindak Lanjuti ke RKT</strong>{' '}
-                  pada indikator yang perlu dibenahi.
-                </p>
-              </div>
-              <span className="text-xs font-semibold text-slate-600">
-                6 Indikator Prioritas Dikdasmen
-              </span>
-            </div>
-
-            <div className="glass-table-wrap rounded-2xl overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[820px]">
-                <thead>
-                  <tr className="bg-white/75 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-700">
-                    <th className="py-3.5 px-3 text-center w-16 border-r border-slate-200/60">
-                      Kode
-                    </th>
-                    <th className="py-3.5 px-4 border-r border-slate-200/60">
-                      Indikator Prioritas Rapor Pendidikan
-                    </th>
-                    <th className="py-3.5 px-3 text-center w-28 border-r border-slate-200/60">
-                      Skor (0-100)
-                    </th>
-                    <th className="py-3.5 px-3 text-center w-36 border-r border-slate-200/60">
-                      Capaian
-                    </th>
-                    <th className="py-3.5 px-3 text-center w-28 border-r border-slate-200/60">
-                      Status RKT
-                    </th>
-                    <th className="py-3.5 px-3 text-center w-48">Tindak Lanjut</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 text-xs">
-                  {school.raporScores.map((item, idx) => {
-                    const cap = getCapaianInfo(item.skor);
-                    const hasRkt = isRaporIndicatorInRkt(
-                      item.kode,
-                      item.indikator,
-                      school.rktList
-                    );
-                    return (
-                      <tr key={item.kode} className="hover:bg-white/75 transition">
-                        <td className="py-3 px-3 text-center font-mono font-extrabold text-blue-700 border-r border-slate-200/60">
-                          {item.kode}
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-900 border-r border-slate-200/60">
-                          {item.indikator}
-                        </td>
-                        <td className="py-3 px-3 text-center border-r border-slate-200/60">
-                          <input
-                            type="number"
-                            aria-label={`Skor ${item.indikator}`}
-                            min={0}
-                            max={100}
-                            step={0.5}
-                            value={item.skor}
-                            onChange={(e) => onUpdateRaporScore(idx, Number(e.target.value))}
-                            className="glass-input w-20 px-2 py-1.5 rounded-lg text-center font-mono font-bold text-xs"
-                          />
-                        </td>
-                        <td className="py-3 px-3 text-center border-r border-slate-200/60">
-                          <span
-                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${CAPAIAN_STYLES[cap.tone]}`}
-                          >
-                            {cap.label}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-center border-r border-slate-200/60">
-                          {hasRkt ? (
-                            <span className="text-[11px] font-bold text-emerald-700 inline-flex items-center justify-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              Masuk RKT
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">Belum di RKT</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleTindakLanjutiRapor(item.indikator)}
-                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shadow-sm transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                          >
-                            <ArrowRightCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Tindak Lanjuti ke RKT</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <RaporEducationPanel
+            school={school}
+            onUpdateRaporScore={onUpdateRaporScore}
+            onUploadRaporReport={onUploadRaporReport}
+            onClearUploadedRapor={onClearUploadedRapor}
+            onTindakLanjutiRapor={handleTindakLanjutiRapor}
+            onNotify={onNotify}
+          />
         )}
 
         {/* ===================================================== */}
